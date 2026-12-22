@@ -1,7 +1,8 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { usePersistentState } from './usePersistentState';
 import { STORAGE_KEYS } from '../utils/storage';
 import { parseComponents } from '../utils/parsers';
+import { readStreamEvents } from '../utils/streamEvents';
 import type { GeneratedComponent, Provider } from '../types';
 
 /** 저장소 용량을 지키기 위해 보관하는 컴포넌트 최대 개수. */
@@ -10,6 +11,8 @@ export const MAX_STORED_COMPONENTS = 50;
 interface UseComponentGeneratorReturn {
   components: GeneratedComponent[];
   isLoading: boolean;
+  /** 생성 중에는 지금까지 받은 코드, 아니면 null. */
+  streamingCode: string | null;
   error: string | null;
   /** 생성에 성공하면 true, 실패하면 false를 반환한다. */
   generate: (prompt: string, apiKey: string | undefined, provider: Provider) => Promise<boolean>;
@@ -38,30 +41,55 @@ export function useComponentGenerator(): UseComponentGeneratorReturn {
     },
   );
   const [isLoading, setIsLoading] = useState(false);
+  const [streamingCode, setStreamingCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // 생성 중 중복 호출을 막고, 언마운트 시 진행 중인 요청을 중단하기 위한 컨트롤러.
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   const generate = useCallback(async (prompt: string, apiKey: string | undefined, provider: Provider): Promise<boolean> => {
+    if (abortRef.current) return false;
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setIsLoading(true);
+    setStreamingCode('');
     setError(null);
     setStorageNotice(null);
 
     try {
-      const res = await fetch('/api/generate', {
+      const res = await fetch('/api/generate/stream', {
         method: 'POST',
+        signal: controller.signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt, ...(apiKey && { apiKey }), provider }),
       });
 
-      const data = await res.json();
-
-      if (!res.ok) {
+      if (!res.ok || !res.body) {
+        const data = await res.json().catch(() => ({}));
         throw new Error(data.error || 'Failed to generate component');
+      }
+
+      let finalCode: string | null = null;
+      for await (const event of readStreamEvents(res.body)) {
+        if (event.type === 'delta') {
+          setStreamingCode((prev) => (prev ?? '') + event.text);
+        } else if (event.type === 'done') {
+          finalCode = event.code;
+        } else {
+          throw new Error(event.message);
+        }
+      }
+
+      if (finalCode === null) {
+        throw new Error('응답이 중단되었어요. 다시 시도해주세요.');
       }
 
       const newComponent: GeneratedComponent = {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         prompt,
-        code: data.code,
+        code: finalCode,
         createdAt: new Date(),
       };
 
@@ -72,7 +100,9 @@ export function useComponentGenerator(): UseComponentGeneratorReturn {
       setError(message);
       return false;
     } finally {
+      abortRef.current = null;
       setIsLoading(false);
+      setStreamingCode(null);
     }
   }, [setComponents]);
 
@@ -84,5 +114,5 @@ export function useComponentGenerator(): UseComponentGeneratorReturn {
     setComponents([]);
   }, [setComponents]);
 
-  return { components, isLoading, error, generate, storageNotice, removeComponent, clearAll };
+  return { components, isLoading, streamingCode, error, generate, storageNotice, removeComponent, clearAll };
 }

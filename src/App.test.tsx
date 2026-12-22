@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
 import { STORAGE_KEYS } from './utils/storage';
@@ -13,7 +13,7 @@ function stubFetch() {
       if (url === '/api/config') {
         return Response.json({ envKeys: { anthropic: false, google: false } });
       }
-      return Response.json({ code: GENERATED });
+      return new Response(JSON.stringify({ type: 'done', code: GENERATED }) + '\n');
     }),
   );
 }
@@ -135,6 +135,94 @@ describe('App 상태 유지 (localStorage)', () => {
 
     await screen.findByText('키가 잘못됐어요');
     expect(screen.queryByRole('button', { name: '실패할 프롬프트' })).not.toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.promptHistory) ?? '[]')).toEqual([]);
+  });
+});
+
+describe('App 스트리밍 UX', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    sessionStorage.setItem(
+      STORAGE_KEYS.apiKeys,
+      JSON.stringify({ anthropic: '', google: 'AIza-saved' }),
+    );
+  });
+
+  function stubStreamingFetch() {
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    const enc = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        controller = c;
+      },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url === '/api/config'
+          ? Response.json({ envKeys: { anthropic: false, google: false } })
+          : new Response(body),
+      ),
+    );
+    return {
+      send: (event: object) => controller.enqueue(enc.encode(JSON.stringify(event) + '\n')),
+      close: () => controller.close(),
+    };
+  }
+
+  it('생성 중에는 코드 탭이 선택되고 받은 코드가 실시간으로 보인다', async () => {
+    const stream = stubStreamingFetch();
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.type(screen.getByRole('textbox'), '버튼');
+    await user.click(screen.getByRole('button', { name: '컴포넌트 생성' }));
+
+    const streamingCard = await screen.findByLabelText('생성 중인 컴포넌트');
+    expect(within(streamingCard).getByRole('tab', { name: '코드' })).toHaveAttribute('aria-selected', 'true');
+
+    stream.send({ type: 'delta', text: 'const Live = () => null;' });
+    expect(await within(streamingCard).findByText(/const Live/)).toBeInTheDocument();
+    stream.send({ type: 'done', code: 'const Live = () => null;\n\nrender(<Live />);' });
+    stream.close();
+  });
+
+  it('생성이 끝나면 새 카드가 미리보기 탭으로 열린다', async () => {
+    const stream = stubStreamingFetch();
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.type(screen.getByRole('textbox'), '버튼');
+    await user.click(screen.getByRole('button', { name: '컴포넌트 생성' }));
+    await screen.findByLabelText('생성 중인 컴포넌트');
+
+    stream.send({ type: 'delta', text: 'const Live = () => null;' });
+    stream.send({ type: 'done', code: 'const Live = () => null;\n\nrender(<Live />);' });
+    stream.close();
+
+    await waitFor(() =>
+      expect(screen.queryByLabelText('생성 중인 컴포넌트')).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('tab', { name: '미리보기' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('스트림 도중 error 이벤트를 받으면 생성 중 카드를 지우고 에러를 보여주며 히스토리에 남기지 않는다', async () => {
+    const stream = stubStreamingFetch();
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.type(screen.getByRole('textbox'), '중단될 프롬프트');
+    await user.click(screen.getByRole('button', { name: '컴포넌트 생성' }));
+    await screen.findByLabelText('생성 중인 컴포넌트');
+
+    stream.send({ type: 'delta', text: 'const Half' });
+    stream.send({ type: 'error', message: '중간에 끊겼어요' });
+    stream.close();
+
+    expect(await screen.findByText('중간에 끊겼어요')).toBeInTheDocument();
+    expect(screen.queryByLabelText('생성 중인 컴포넌트')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '중단될 프롬프트' })).not.toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.promptHistory) ?? '[]')).toEqual([]);
   });
 });

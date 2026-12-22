@@ -6,6 +6,7 @@ import { parseProvider, parsePromptHistory } from './utils/parsers';
 import { addToHistory } from './utils/promptHistory';
 import { PromptInput } from './components/PromptInput';
 import { ComponentCard } from './components/ComponentCard';
+import { StreamingCard } from './components/StreamingCard';
 import { Window } from './components/Window';
 import { useComponentGenerator } from './hooks/useComponentGenerator';
 import type { Provider } from './types';
@@ -34,7 +35,7 @@ function App() {
     anthropic: false,
     google: false,
   });
-  const { components, isLoading, error, generate, storageNotice, removeComponent, clearAll } =
+  const { components, isLoading, streamingCode, error, generate, storageNotice, removeComponent, clearAll } =
     useComponentGenerator();
 
   useEffect(() => {
@@ -44,6 +45,8 @@ function App() {
       .catch(() => {});
   }, []);
 
+  const [pendingPrompt, setPendingPrompt] = useState('');
+
   const hasEnvKey = envKeys[provider];
 
   const handleGenerate = (prompt: string) => {
@@ -51,6 +54,7 @@ function App() {
       alert(`${PROVIDER_CONFIG[provider].label} API 키를 입력하거나 .env에 설정해주세요.`);
       return;
     }
+    setPendingPrompt(prompt);
     // 생성에 성공한 프롬프트만 히스토리에 남긴다.
     void generate(prompt, apiKey || undefined, provider).then((ok) => {
       if (ok) setPromptHistory((prev) => addToHistory(prev, prompt));
@@ -178,16 +182,16 @@ function App() {
         )}
 
         <section className="results-section" aria-label="생성 결과">
-          {components.length > 0 && (
+          {(components.length > 0 || streamingCode !== null) && (
             <div className="results-header">
               <h2>생성된 컴포넌트</h2>
-              <button className="btn-clear" onClick={clearAll}>
+              <button className="btn-clear" onClick={clearAll} disabled={components.length === 0}>
                 전체 삭제
               </button>
             </div>
           )}
 
-          {components.length === 0 && !isLoading && (
+          {components.length === 0 && streamingCode === null && (
             <Window title="빈 폴더" className="empty-state">
               <div className="empty-inner">
                 <div className="empty-folder" aria-hidden="true">
@@ -204,18 +208,10 @@ function App() {
             </Window>
           )}
 
-          {isLoading && (
-            <Window title="생성 중" className="loading-card">
-              <div className="loading-inner" role="status">
-                <p>컴포넌트를 생성하고 있습니다...</p>
-                <div className="progress" aria-hidden="true">
-                  <span className="progress-bar" />
-                </div>
-              </div>
-            </Window>
-          )}
-
           <div className="results-grid">
+            {streamingCode !== null && (
+              <StreamingCard prompt={pendingPrompt} code={streamingCode} />
+            )}
             {components.map((component) => (
               <ComponentCard
                 key={component.id}
