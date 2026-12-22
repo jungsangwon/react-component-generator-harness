@@ -1,0 +1,44 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+:root {
+  color-scheme: light;
+  font-synthesis: none;
+  /* 픽셀 폰트는 안티앨리어싱 없이 또렷하게 */
+  -webkit-font-smoothing: none;
+  font-smooth: never;
+  --font-ui: Galmuri11, 'Galmuri9', 'Malgun Gothic', 'Apple SD Gothic Neo', ui-monospace, sans-serif;
+  --font-mono: GalmuriMono11, 'Galmuri11', ui-monospace, Consolas, monospace;
+}
+
+body {
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.6;
+  min-height: 100vh;
+  /* 디더링 바탕화면: 2px 체커보드 */
+  background-color: #4f7cac;
+  background-image:
+    conic-gradient(#5d89b9 25%, transparent 0 50%, #5d89b9 0 75%, transparent 0);
+  background-size: 4px 4px;
+  color: #15152b;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button {
+  -webkit-tap-highlight-color: transparent;
+}
+
+::selection {
+  background: #15152b;
+  color: #ffc233;
+}
