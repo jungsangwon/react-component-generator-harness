@@ -876,3 +876,46 @@
     transform: none;
   }
 }
+
+/* ── 스트리밍 ───────────────────────── */
+.streaming-card .code-block {
+  max-height: 420px;
+  overflow: auto;
+}
+
+.stream-count {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.stream-caret {
+  display: inline-block;
+  width: 8px;
+  height: 1em;
+  margin-left: 1px;
+  vertical-align: text-bottom;
+  background: var(--ink);
+  animation: caret-blink 1s steps(1, end) infinite;
+}
+
+@keyframes caret-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.tab:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.progress--thin {
+  height: 10px;
+  border-width: var(--bw) 0 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stream-caret {
+    animation: none;
+  }
+}
