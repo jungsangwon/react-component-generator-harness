@@ -23,6 +23,7 @@ bun run build        # tsc -b && vite build
 - API 키 값을 클라이언트로 내려보내지 않는다. `/api/config`는 boolean만 반환한다 (`server/index.ts:149-153`). `ENV_KEYS`의 값을 응답에 포함하지 마라.
 - `.env`는 gitignore 대상이다 (`.gitignore:32`). 커밋하거나 내용을 출력하지 않는다. 새 변수는 `.env.example`에만 추가한다.
 - Google API 키는 요청 URL 쿼리에 들어간다 (`server/index.ts:99`). 이 URL을 로그나 에러 메시지에 넣지 마라. 에러에는 상태 코드만 담는다 (`server/index.ts:112`).
+- 민감 파일은 에이전트가 읽거나 수정하지 않는다. 대상은 `.env`, `.env.local`, `.env.*.local`, `.env.development|production|test`, `*credential*`, `*secret*`, `*.pem`, `*.key`, `.npmrc`, `.netrc`, `.ssh/`, `.aws/`, `.claude/settings.local.json`이다. `.claude/settings.json`의 `permissions.deny`가 도구 수준에서 차단하지만, 셸 우회(`python`, `node` 등으로 파일 열기)는 막지 못하므로 규칙으로도 지킨다. `.env.example`은 값이 없는 템플릿이므로 예외다. 새 민감 파일 유형이 생기면 `permissions.deny`와 이 목록을 함께 갱신한다.
 - 사용자가 입력한 API 키는 기본적으로 sessionStorage에만 두고, 사용자가 '새로고침해도 키 유지'를 켠 경우에만 localStorage에 평문으로 저장한다 (`src/hooks/useApiKeys.ts`). 이 정책을 바꾸지 마라. 생성된 컴포넌트가 같은 출처에서 실행되므로(`src/components/LivePreview.tsx`) 어느 저장소든 미리보기 코드가 읽을 수 있다는 점을 전제로, 키를 로그, 에러 메시지, 서버 응답, 외부 요청 URL에 넣지 않는다. 웹 저장소 읽기/쓰기는 `src/utils/storage.ts`를 통해서만 한다.
 
 ### Do's & Don'ts
@@ -41,6 +42,11 @@ bun run build        # tsc -b && vite build
 - **Asymmetry (프로바이더 비대칭):** Google 경로에만 `MAX_TOKENS` 잘림 검사와 모델 폴백이 있다 (`server/index.ts:123-125,134-136`). Anthropic 경로에는 없다 (`server/index.ts:68-96`, `max_tokens: 4096`). 한 프로바이더의 에러 처리를 고치면 다른 쪽에 같은 문제가 있는지 확인한다.
 - **Test Boundary:** 테스트는 순수 함수(`server/generator.test.ts`, `server/fallback.test.ts`)와 `PromptInput`에만 있다. `App.tsx`, `useComponentGenerator.ts`, `ComponentCard.tsx`, `server/index.ts`의 API 호출 함수에는 없다. 이 영역을 수정하면 회귀를 직접 확인하거나 테스트를 추가한다. 기존 `PromptInput` 테스트는 버튼 이름 '컴포넌트 생성', '생성 중...'과 단일 textbox에 의존하므로 문구를 바꾸면 테스트도 고친다 (`src/components/PromptInput.test.tsx`).
 - **Hard Constraint (TS 설정):** `erasableSyntaxOnly`, `verbatimModuleSyntax`가 켜져 있다 (`tsconfig.app.json:14,23`). enum과 생성자 파라미터 프로퍼티를 쓰지 않고, 타입은 `import type`으로 가져온다.
+
+## Evaluation
+
+- 코드를 생성·수정하는 작업을 마치면 최종 보고 전에 `evaluator` 서브 에이전트(`.claude/agents/evaluator.md`)를 호출한다. 변경한 파일 목록과 작업 의도를 프롬프트에 담는다. 문서·설정만 바뀐 작업은 생략할 수 있다.
+- `evaluator`는 읽기 전용이며 코드가 틀렸다고 가정하고 리뷰한다. `판정: 반려`가 나오면 지적을 검증해 타당한 것은 고치고, 타당하지 않다고 판단한 것은 이유를 보고에 남긴다.
 
 ## Project Context
 
