@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { usePersistentState } from './hooks/usePersistentState';
+import { useApiKeys } from './hooks/useApiKeys';
 import { STORAGE_KEYS } from './utils/storage';
-import { parseProvider, parseApiKeys, parseStringList, type ApiKeys } from './utils/parsers';
+import { parseProvider, parsePromptHistory } from './utils/parsers';
 import { addToHistory } from './utils/promptHistory';
 import { PromptInput } from './components/PromptInput';
 import { ComponentCard } from './components/ComponentCard';
@@ -16,11 +17,7 @@ const PROVIDER_CONFIG = {
 } as const;
 
 function App() {
-  const [apiKeys, setApiKeys] = usePersistentState<ApiKeys>(
-    STORAGE_KEYS.apiKeys,
-    { anthropic: '', google: '' },
-    parseApiKeys,
-  );
+  const { apiKeys, setApiKeys, remember, setRemember } = useApiKeys();
   const [showKey, setShowKey] = useState(false);
   const [provider, setProvider] = usePersistentState<Provider>(
     STORAGE_KEYS.provider,
@@ -30,14 +27,14 @@ function App() {
   const [promptHistory, setPromptHistory] = usePersistentState<string[]>(
     STORAGE_KEYS.promptHistory,
     [],
-    parseStringList,
+    parsePromptHistory,
   );
   const apiKey = apiKeys[provider];
   const [envKeys, setEnvKeys] = useState<Record<Provider, boolean>>({
     anthropic: false,
     google: false,
   });
-  const { components, isLoading, error, generate, removeComponent, clearAll } =
+  const { components, isLoading, error, generate, storageNotice, removeComponent, clearAll } =
     useComponentGenerator();
 
   useEffect(() => {
@@ -54,8 +51,10 @@ function App() {
       alert(`${PROVIDER_CONFIG[provider].label} API 키를 입력하거나 .env에 설정해주세요.`);
       return;
     }
-    setPromptHistory((prev) => addToHistory(prev, prompt));
-    generate(prompt, apiKey || undefined, provider);
+    // 생성에 성공한 프롬프트만 히스토리에 남긴다.
+    void generate(prompt, apiKey || undefined, provider).then((ok) => {
+      if (ok) setPromptHistory((prev) => addToHistory(prev, prompt));
+    });
   };
 
   const handleProviderChange = (newProvider: Provider) => {
@@ -146,6 +145,19 @@ function App() {
                   ? '.env 키가 연결되어 있습니다.'
                   : '직접 입력하거나 서버 환경변수를 설정하세요.'}
               </p>
+              <label className="remember-key">
+                <input
+                  type="checkbox"
+                  checked={remember}
+                  onChange={(e) => setRemember(e.target.checked)}
+                />
+                새로고침해도 키 유지
+              </label>
+              <p className="remember-hint">
+                {remember
+                  ? '이 브라우저에 키가 평문으로 저장돼요. 공용 PC에서는 끄세요.'
+                  : '끄면 탭을 닫을 때 키가 사라져요.'}
+              </p>
             </div>
           </Window>
         </main>
@@ -156,6 +168,12 @@ function App() {
               !
             </span>
             <p>{error}</p>
+          </div>
+        )}
+
+        {storageNotice && (
+          <div className="notice-banner" role="status">
+            <p>{storageNotice}</p>
           </div>
         )}
 

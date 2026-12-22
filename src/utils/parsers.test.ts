@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { parseProvider, parseApiKeys, parseStringList, parseComponents } from './parsers';
+import {
+  parseProvider,
+  parseApiKeys,
+  parseBoolean,
+  parsePromptHistory,
+  parseComponents,
+} from './parsers';
+import { MAX_HISTORY } from './promptHistory';
 
 describe('parseProvider', () => {
   it('유효한 provider만 통과시킨다', () => {
@@ -28,13 +35,34 @@ describe('parseApiKeys', () => {
   });
 });
 
-describe('parseStringList', () => {
+describe('parseBoolean', () => {
+  it('boolean만 통과시킨다', () => {
+    expect(parseBoolean(true)).toBe(true);
+    expect(parseBoolean(false)).toBe(false);
+    expect(parseBoolean('true')).toBeUndefined();
+  });
+});
+
+describe('parsePromptHistory', () => {
   it('문자열만 남긴다', () => {
-    expect(parseStringList(['a', 1, 'b', null])).toEqual(['a', 'b']);
+    expect(parsePromptHistory(['a', 1, 'b', null])).toEqual(['a', 'b']);
   });
 
   it('배열이 아니면 undefined를 반환한다', () => {
-    expect(parseStringList('a')).toBeUndefined();
+    expect(parsePromptHistory('a')).toBeUndefined();
+  });
+
+  it('중복은 처음 나온 것만 남긴다', () => {
+    expect(parsePromptHistory(['a', 'b', 'a'])).toEqual(['a', 'b']);
+  });
+
+  it('공백만 있거나 빈 문자열은 버리고 앞뒤 공백을 정리한다', () => {
+    expect(parsePromptHistory(['  ', '', ' x '])).toEqual(['x']);
+  });
+
+  it(`최대 ${MAX_HISTORY}개까지만 복원한다`, () => {
+    const many = Array.from({ length: MAX_HISTORY + 5 }, (_, i) => `p${i}`);
+    expect(parsePromptHistory(many)).toEqual(many.slice(0, MAX_HISTORY));
   });
 });
 

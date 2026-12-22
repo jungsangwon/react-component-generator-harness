@@ -451,6 +451,36 @@
   font-weight: 700;
 }
 
+/* API 키 유지 */
+.remember-key {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.remember-key input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--ink);
+}
+
+.remember-hint {
+  margin-top: 4px;
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+
+.notice-banner {
+  padding: 12px 14px;
+  margin-bottom: 28px;
+  background: #fff4cc;
+  border: var(--bw) solid var(--ink);
+  box-shadow: var(--shadow-hard);
+}
+
 /* 최근 프롬프트 */
 .history-label {
   display: flex;

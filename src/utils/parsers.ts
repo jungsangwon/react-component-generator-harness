@@ -1,4 +1,5 @@
 import type { GeneratedComponent, Provider } from '../types';
+import { MAX_HISTORY } from './promptHistory';
 
 // localStorage 값은 신뢰할 수 없는 입력이다. 읽을 때마다 모양을 검증해서 앱 상태로 복원한다.
 
@@ -14,6 +15,10 @@ export function parseProvider(raw: unknown): Provider | undefined {
   return PROVIDERS.find((p) => p === raw);
 }
 
+export function parseBoolean(raw: unknown): boolean | undefined {
+  return typeof raw === 'boolean' ? raw : undefined;
+}
+
 export function parseApiKeys(raw: unknown): ApiKeys | undefined {
   if (!isRecord(raw)) return undefined;
   const pick = (provider: Provider) =>
@@ -21,9 +26,13 @@ export function parseApiKeys(raw: unknown): ApiKeys | undefined {
   return { anthropic: pick('anthropic'), google: pick('google') };
 }
 
-export function parseStringList(raw: unknown): string[] | undefined {
+export function parsePromptHistory(raw: unknown): string[] | undefined {
   if (!Array.isArray(raw)) return undefined;
-  return raw.filter((item): item is string => typeof item === 'string');
+  const cleaned = raw
+    .filter((item): item is string => typeof item === 'string')
+    .map((item) => item.trim())
+    .filter(Boolean);
+  return [...new Set(cleaned)].slice(0, MAX_HISTORY);
 }
 
 export function parseComponents(raw: unknown): GeneratedComponent[] | undefined {
@@ -46,3 +55,5 @@ export function parseComponents(raw: unknown): GeneratedComponent[] | undefined 
   }
   return result;
 }
+
+

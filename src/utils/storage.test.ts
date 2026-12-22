@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { loadStored, saveStored } from './storage';
+import { loadStored, saveStored, removeStored } from './storage';
 
 describe('storage', () => {
   beforeEach(() => {
     localStorage.clear();
+    sessionStorage.clear();
     vi.restoreAllMocks();
   });
 
@@ -36,5 +37,21 @@ describe('storage', () => {
       throw new DOMException('quota', 'QuotaExceededError');
     });
     expect(saveStored('k', 1)).toBe(false);
+  });
+
+  it('session 영역에 저장하면 local에는 쓰지 않는다', () => {
+    saveStored('k', 's', 'session');
+    expect(sessionStorage.getItem('k')).toBe('"s"');
+    expect(localStorage.getItem('k')).toBeNull();
+    expect(loadStored('k', 'fallback', undefined, 'session')).toBe('s');
+    expect(loadStored('k', 'fallback')).toBe('fallback');
+  });
+
+  it('removeStored는 지정한 영역의 값만 지운다', () => {
+    saveStored('k', 1, 'local');
+    saveStored('k', 2, 'session');
+    removeStored('k', 'local');
+    expect(localStorage.getItem('k')).toBeNull();
+    expect(sessionStorage.getItem('k')).toBe('2');
   });
 });

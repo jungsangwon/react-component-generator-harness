@@ -21,6 +21,7 @@ function stubFetch() {
 describe('App 상태 유지 (localStorage)', () => {
   beforeEach(() => {
     localStorage.clear();
+    sessionStorage.clear();
     stubFetch();
   });
 
@@ -30,7 +31,8 @@ describe('App 상태 유지 (localStorage)', () => {
     expect(screen.getByLabelText('Provider')).toHaveValue('anthropic');
   });
 
-  it('저장된 API 키를 입력창에 복원한다', () => {
+  it('키 유지를 켜 둔 경우 저장된 API 키를 입력창에 복원한다', () => {
+    localStorage.setItem(STORAGE_KEYS.rememberKey, 'true');
     localStorage.setItem(
       STORAGE_KEYS.apiKeys,
       JSON.stringify({ anthropic: '', google: 'AIza-saved' }),
@@ -51,10 +53,11 @@ describe('App 상태 유지 (localStorage)', () => {
     await user.selectOptions(screen.getByLabelText('Provider'), 'google');
     expect(screen.getByLabelText('API Key')).toHaveValue('g-key');
 
-    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.apiKeys)!)).toEqual({
+    expect(JSON.parse(sessionStorage.getItem(STORAGE_KEYS.apiKeys)!)).toEqual({
       anthropic: 'a-key',
       google: 'g-key',
     });
+    expect(localStorage.getItem(STORAGE_KEYS.apiKeys)).toBeNull();
     expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.provider)!)).toBe('google');
   });
 
@@ -70,7 +73,7 @@ describe('App 상태 유지 (localStorage)', () => {
   });
 
   it('생성한 프롬프트를 히스토리에 저장하고 다시 불러올 수 있다', async () => {
-    localStorage.setItem(
+    sessionStorage.setItem(
       STORAGE_KEYS.apiKeys,
       JSON.stringify({ anthropic: '', google: 'AIza-saved' }),
     );
@@ -96,5 +99,42 @@ describe('App 상태 유지 (localStorage)', () => {
     await user.click(screen.getByRole('button', { name: '기록 지우기' }));
     expect(screen.queryByRole('button', { name: '지울 프롬프트' })).not.toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.promptHistory)!)).toEqual([]);
+  });
+
+  it('키 유지 체크박스는 기본이 꺼져 있고 켜면 localStorage에 키를 저장한다', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const checkbox = screen.getByRole('checkbox', { name: /새로고침해도 키 유지/ });
+    expect(checkbox).not.toBeChecked();
+
+    await user.type(screen.getByLabelText('API Key'), 'g-key');
+    expect(localStorage.getItem(STORAGE_KEYS.apiKeys)).toBeNull();
+
+    await user.click(checkbox);
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.apiKeys)!).google).toBe('g-key');
+  });
+
+  it('생성에 실패한 프롬프트는 히스토리에 기록하지 않는다', async () => {
+    sessionStorage.setItem(
+      STORAGE_KEYS.apiKeys,
+      JSON.stringify({ anthropic: '', google: 'bad-key' }),
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url === '/api/config'
+          ? Response.json({ envKeys: { anthropic: false, google: false } })
+          : Response.json({ error: '키가 잘못됐어요' }, { status: 401 }),
+      ),
+    );
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.type(screen.getByRole('textbox'), '실패할 프롬프트');
+    await user.click(screen.getByRole('button', { name: '컴포넌트 생성' }));
+
+    await screen.findByText('키가 잘못됐어요');
+    expect(screen.queryByRole('button', { name: '실패할 프롬프트' })).not.toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.promptHistory) ?? '[]')).toEqual([]);
   });
 });
