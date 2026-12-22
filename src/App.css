@@ -451,6 +451,37 @@
   font-weight: 700;
 }
 
+/* 최근 프롬프트 */
+.history-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.btn-history-clear {
+  padding: 0 8px;
+  background: transparent;
+  border: 0;
+  color: var(--text-muted);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.btn-history-clear:hover {
+  color: var(--coral);
+}
+
+.history-chip {
+  min-height: 48px;
+  background: #ffffff;
+  border-style: solid;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 /* ── 알림 / 오류 ───────────────────────── */
 .error-banner {
   display: flex;

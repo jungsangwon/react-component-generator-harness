@@ -58,4 +58,28 @@ describe('PromptInput', () => {
       expect(onGenerate).not.toHaveBeenCalled();
     });
   });
+
+  describe('프롬프트 히스토리', () => {
+    it('히스토리가 없으면 최근 프롬프트 영역을 보여주지 않는다', () => {
+      render(<PromptInput onGenerate={vi.fn()} isLoading={false} history={[]} />);
+      expect(screen.queryByText('최근 프롬프트')).not.toBeInTheDocument();
+    });
+
+    it('히스토리 항목을 클릭하면 입력창에 채워진다', async () => {
+      const user = userEvent.setup();
+      render(<PromptInput onGenerate={vi.fn()} isLoading={false} history={['프로필 카드', '로그인 폼']} />);
+      await user.click(screen.getByRole('button', { name: '로그인 폼' }));
+      expect(screen.getByRole('textbox')).toHaveValue('로그인 폼');
+    });
+
+    it('기록 지우기를 누르면 onClearHistory가 호출된다', async () => {
+      const onClearHistory = vi.fn();
+      const user = userEvent.setup();
+      render(
+        <PromptInput onGenerate={vi.fn()} isLoading={false} history={['a']} onClearHistory={onClearHistory} />,
+      );
+      await user.click(screen.getByRole('button', { name: '기록 지우기' }));
+      expect(onClearHistory).toHaveBeenCalledTimes(1);
+    });
+  });
 });
