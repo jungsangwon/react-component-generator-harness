@@ -4,6 +4,8 @@ import { validatePrompt, MAX_PROMPT_LENGTH } from '../utils/validatePrompt';
 interface PromptInputProps {
   onGenerate: (prompt: string) => void;
   isLoading: boolean;
+  history?: string[];
+  onClearHistory?: () => void;
 }
 
 const EXAMPLES = [
@@ -15,7 +17,7 @@ const EXAMPLES = [
   '테이블 행 상세보기 패널. 선택한 고객의 기본 정보와 최근 활동 표시',
 ];
 
-export function PromptInput({ onGenerate, isLoading }: PromptInputProps) {
+export function PromptInput({ onGenerate, isLoading, history = [], onClearHistory }: PromptInputProps) {
   const [prompt, setPrompt] = useState('');
   const validation = validatePrompt(prompt);
 
@@ -70,6 +72,29 @@ export function PromptInput({ onGenerate, isLoading }: PromptInputProps) {
           {validation.length} / {MAX_PROMPT_LENGTH}
         </span>
       </div>
+      {history.length > 0 && (
+        <div className="prompt-examples prompt-history">
+          <div className="examples-label history-label">
+            <span>최근 프롬프트</span>
+            {onClearHistory && (
+              <button type="button" className="btn-history-clear" onClick={onClearHistory}>
+                기록 지우기
+              </button>
+            )}
+          </div>
+          {history.slice(0, 6).map((item) => (
+            <button
+              key={item}
+              className="example-chip history-chip"
+              onClick={() => handleExampleClick(item)}
+              type="button"
+              title={item}
+            >
+              {item}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="prompt-examples">
         <span className="examples-label">예시 프롬프트</span>
         {EXAMPLES.map((example) => (

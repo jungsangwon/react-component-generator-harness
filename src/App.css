@@ -451,6 +451,67 @@
   font-weight: 700;
 }
 
+/* API 키 유지 */
+.remember-key {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.remember-key input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--ink);
+}
+
+.remember-hint {
+  margin-top: 4px;
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+
+.notice-banner {
+  padding: 12px 14px;
+  margin-bottom: 28px;
+  background: #fff4cc;
+  border: var(--bw) solid var(--ink);
+  box-shadow: var(--shadow-hard);
+}
+
+/* 최근 프롬프트 */
+.history-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.btn-history-clear {
+  padding: 0 8px;
+  background: transparent;
+  border: 0;
+  color: var(--text-muted);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.btn-history-clear:hover {
+  color: var(--coral);
+}
+
+.history-chip {
+  min-height: 48px;
+  background: #ffffff;
+  border-style: solid;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 /* ── 알림 / 오류 ───────────────────────── */
 .error-banner {
   display: flex;

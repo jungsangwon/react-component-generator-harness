@@ -1,4 +1,9 @@
 import { useState, useEffect } from 'react';
+import { usePersistentState } from './hooks/usePersistentState';
+import { useApiKeys } from './hooks/useApiKeys';
+import { STORAGE_KEYS } from './utils/storage';
+import { parseProvider, parsePromptHistory } from './utils/parsers';
+import { addToHistory } from './utils/promptHistory';
 import { PromptInput } from './components/PromptInput';
 import { ComponentCard } from './components/ComponentCard';
 import { Window } from './components/Window';
@@ -12,14 +17,24 @@ const PROVIDER_CONFIG = {
 } as const;
 
 function App() {
-  const [apiKey, setApiKey] = useState('');
+  const { apiKeys, setApiKeys, remember, setRemember } = useApiKeys();
   const [showKey, setShowKey] = useState(false);
-  const [provider, setProvider] = useState<Provider>('google');
+  const [provider, setProvider] = usePersistentState<Provider>(
+    STORAGE_KEYS.provider,
+    'google',
+    parseProvider,
+  );
+  const [promptHistory, setPromptHistory] = usePersistentState<string[]>(
+    STORAGE_KEYS.promptHistory,
+    [],
+    parsePromptHistory,
+  );
+  const apiKey = apiKeys[provider];
   const [envKeys, setEnvKeys] = useState<Record<Provider, boolean>>({
     anthropic: false,
     google: false,
   });
-  const { components, isLoading, error, generate, removeComponent, clearAll } =
+  const { components, isLoading, error, generate, storageNotice, removeComponent, clearAll } =
     useComponentGenerator();
 
   useEffect(() => {
@@ -36,12 +51,14 @@ function App() {
       alert(`${PROVIDER_CONFIG[provider].label} API 키를 입력하거나 .env에 설정해주세요.`);
       return;
     }
-    generate(prompt, apiKey || undefined, provider);
+    // 생성에 성공한 프롬프트만 히스토리에 남긴다.
+    void generate(prompt, apiKey || undefined, provider).then((ok) => {
+      if (ok) setPromptHistory((prev) => addToHistory(prev, prompt));
+    });
   };
 
   const handleProviderChange = (newProvider: Provider) => {
     setProvider(newProvider);
-    setApiKey('');
   };
 
   const activeProvider = PROVIDER_CONFIG[provider].label;
@@ -75,7 +92,12 @@ function App() {
 
         <main className="workspace">
           <Window title="새 컴포넌트" className="composer-panel" ariaLabel="컴포넌트 생성">
-            <PromptInput onGenerate={handleGenerate} isLoading={isLoading} />
+            <PromptInput
+              onGenerate={handleGenerate}
+              isLoading={isLoading}
+              history={promptHistory}
+              onClearHistory={() => setPromptHistory([])}
+            />
           </Window>
 
           <Window title="실행 설정" className="settings-panel" ariaLabel="실행 설정">
@@ -100,7 +122,10 @@ function App() {
                   id="api-key"
                   type={showKey ? 'text' : 'password'}
                   value={apiKey}
-                  onChange={(e) => setApiKey(e.target.value)}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setApiKeys((prev) => ({ ...prev, [provider]: value }));
+                  }}
                   placeholder={
                     hasEnvKey
                       ? '서버 키 사용 중 (직접 입력으로 덮어쓰기 가능)'
@@ -120,6 +145,19 @@ function App() {
                   ? '.env 키가 연결되어 있습니다.'
                   : '직접 입력하거나 서버 환경변수를 설정하세요.'}
               </p>
+              <label className="remember-key">
+                <input
+                  type="checkbox"
+                  checked={remember}
+                  onChange={(e) => setRemember(e.target.checked)}
+                />
+                새로고침해도 키 유지
+              </label>
+              <p className="remember-hint">
+                {remember
+                  ? '이 브라우저에 키가 평문으로 저장돼요. 공용 PC에서는 끄세요.'
+                  : '끄면 탭을 닫을 때 키가 사라져요.'}
+              </p>
             </div>
           </Window>
         </main>
@@ -130,6 +168,12 @@ function App() {
               !
             </span>
             <p>{error}</p>
+          </div>
+        )}
+
+        {storageNotice && (
+          <div className="notice-banner" role="status">
+            <p>{storageNotice}</p>
           </div>
         )}
 
