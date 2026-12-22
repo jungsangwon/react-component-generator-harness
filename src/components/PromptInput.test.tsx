@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { PromptInput } from './PromptInput';
@@ -25,5 +25,37 @@ describe('PromptInput', () => {
   it('로딩 중에는 생성 버튼이 비활성이고 "생성 중..." 을 보여준다', () => {
     render(<PromptInput onGenerate={vi.fn()} isLoading={true} />);
     expect(screen.getByRole('button', { name: '생성 중...' })).toBeDisabled();
+  });
+
+  describe('길이 제한', () => {
+    const pasteText = async (text: string) => {
+      const user = userEvent.setup();
+      render(<PromptInput onGenerate={onGenerate} isLoading={false} />);
+      const textbox = screen.getByRole('textbox');
+      await user.click(textbox);
+      await user.paste(text);
+      return user;
+    };
+    let onGenerate: Mock<(prompt: string) => void>;
+    beforeEach(() => {
+      onGenerate = vi.fn();
+    });
+
+    it('입력 글자 수를 "현재 / 500" 형태로 보여준다', async () => {
+      await pasteText('가'.repeat(12));
+      expect(screen.getByText('12 / 500')).toBeInTheDocument();
+    });
+
+    it('500자를 넘으면 오류 메시지를 보여주고 생성 버튼이 비활성이다', async () => {
+      await pasteText('가'.repeat(501));
+      expect(screen.getByRole('alert')).toHaveTextContent('프롬프트는 500자 이하로 입력해주세요.');
+      expect(screen.getByRole('button', { name: '컴포넌트 생성' })).toBeDisabled();
+    });
+
+    it('500자를 넘으면 Ctrl+Enter로도 제출되지 않는다', async () => {
+      const user = await pasteText('가'.repeat(501));
+      await user.keyboard('{Control>}{Enter}{/Control}');
+      expect(onGenerate).not.toHaveBeenCalled();
+    });
   });
 });

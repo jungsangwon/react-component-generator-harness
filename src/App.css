@@ -426,6 +426,31 @@
   border-style: solid;
 }
 
+.prompt-meta {
+  display: flex;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.prompt-error {
+  margin-right: auto;
+  color: #b3261e;
+  font-weight: 700;
+}
+
+.prompt-counter {
+  color: var(--text-muted);
+}
+
+.prompt-counter--over {
+  padding: 0 6px;
+  background: var(--coral);
+  color: #ffffff;
+  font-weight: 700;
+}
+
 /* ── 알림 / 오류 ───────────────────────── */
 .error-banner {
   display: flex;
