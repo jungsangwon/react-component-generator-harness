@@ -1,5 +1,17 @@
-import { describe, it, expect } from 'vitest';
-import { readSseData, anthropicDelta, googleDelta, describeError, streamEvents } from './stream';
+import { describe, it, expect, vi } from 'vitest';
+import {
+  readSseData,
+  anthropicDelta,
+  anthropicIsEnd,
+  googleDelta,
+  googleIsEnd,
+  describeError,
+  streamEvents,
+  toNdjsonStream,
+  TRUNCATED_MESSAGE,
+  INTERRUPTED_MESSAGE,
+  type StreamEvent,
+} from './stream';
 
 function toStream(chunks: string[]): ReadableStream<Uint8Array> {
   const enc = new TextEncoder();
@@ -38,6 +50,23 @@ describe('readSseData', () => {
     expect(out).toEqual(['tail']);
   });
 
+  it('소비를 중간에 멈추면 업스트림 스트림을 취소한다', async () => {
+    const cancel = vi.fn();
+    const enc = new TextEncoder();
+    // 업스트림이 아직 열려 있는 중간 상태를 재현하려고 close()를 호출하지 않는다.
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(enc.encode('data: a\n\ndata: b\n\n'));
+      },
+      cancel,
+    });
+    for await (const payload of readSseData(stream)) {
+      expect(payload).toBe('a');
+      break;
+    }
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
   it('멀티바이트 문자가 청크 경계에서 잘려도 깨지지 않는다', async () => {
     const bytes = new TextEncoder().encode('data: 한글\n\n');
     const stream = new ReadableStream<Uint8Array>({
@@ -61,13 +90,30 @@ describe('anthropicDelta', () => {
     expect(anthropicDelta(JSON.stringify({ type: 'message_start' }))).toBe('');
   });
 
-  it('error 이벤트는 예외를 던진다', () => {
+  it('overloaded_error는 503을 포함한 에러를 던진다', () => {
     const data = JSON.stringify({ type: 'error', error: { type: 'overloaded_error' } });
     expect(() => anthropicDelta(data)).toThrow('503');
   });
 
   it('JSON이 아닌 페이로드는 빈 문자열로 무시한다', () => {
     expect(anthropicDelta('not json')).toBe('');
+  });
+
+  it('authentication_error는 503이 아니라 401을 포함한 에러를 던진다', () => {
+    const data = JSON.stringify({ type: 'error', error: { type: 'authentication_error' } });
+    expect(() => anthropicDelta(data)).toThrow('Claude API error: 401');
+    expect(() => anthropicDelta(data)).not.toThrow('503');
+  });
+});
+
+describe('anthropicIsEnd', () => {
+  it('message_stop 이벤트를 종료 신호로 본다', () => {
+    expect(anthropicIsEnd(JSON.stringify({ type: 'message_stop' }))).toBe(true);
+  });
+
+  it('다른 이벤트는 종료 신호가 아니다', () => {
+    expect(anthropicIsEnd(JSON.stringify({ type: 'content_block_delta' }))).toBe(false);
+    expect(anthropicIsEnd('not json')).toBe(false);
   });
 });
 
@@ -86,8 +132,29 @@ describe('googleDelta', () => {
     expect(() => googleDelta(data)).toThrow('너무 길어');
   });
 
-  it('candidates가 없으면 빈 문자열을 반환한다', () => {
+  it('candidates가 없고 에러도 없는 청크는 빈 문자열을 반환한다', () => {
     expect(googleDelta('{}')).toBe('');
+  });
+
+  it('스트림 도중 error 청크가 오면 상태 코드를 포함한 에러를 던진다', () => {
+    const data = JSON.stringify({ error: { code: 503, message: 'overloaded', status: 'UNAVAILABLE' } });
+    expect(() => googleDelta(data)).toThrow('Gemini API error: 503');
+  });
+
+  it('SAFETY 등 STOP이 아닌 finishReason은 빈 결과로 넘기지 않고 중단 에러를 던진다', () => {
+    const data = JSON.stringify({ candidates: [{ content: { parts: [] }, finishReason: 'SAFETY' }] });
+    expect(() => googleDelta(data)).toThrow('중단');
+  });
+});
+
+describe('googleIsEnd', () => {
+  it('finishReason이 있는 청크를 종료 신호로 본다', () => {
+    const data = JSON.stringify({ candidates: [{ content: { parts: [{ text: 'a' }] }, finishReason: 'STOP' }] });
+    expect(googleIsEnd(data)).toBe(true);
+  });
+
+  it('finishReason이 없는 청크는 종료 신호가 아니다', () => {
+    expect(googleIsEnd(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'a' }] } }] }))).toBe(false);
   });
 });
 
@@ -122,10 +189,19 @@ describe('describeError', () => {
     });
   });
 
-  it('한국어 에러 메시지는 그대로 둔다', () => {
-    expect(describeError(new Error('생성된 코드가 너무 길어 잘렸습니다.')).message).toBe(
-      '생성된 코드가 너무 길어 잘렸습니다.',
-    );
+  it('허용된 한국어 문구는 그대로 둔다', () => {
+    expect(describeError(new Error(TRUNCATED_MESSAGE)).message).toBe(TRUNCATED_MESSAGE);
+  });
+
+  it('상태 코드 뒤에 URL이 붙은 에러는 키가 새지 않도록 고정 문구로 바꾼다', () => {
+    const out = describeError(new Error('Gemini API error: 401 https://x.com/?key=SECRET'));
+    expect(out.message).not.toContain('SECRET');
+    expect(out.message).toMatch(/오류/);
+  });
+
+  it('한국어가 섞여 있어도 URL이 붙은 메시지는 고정 문구로 바꾼다', () => {
+    const out = describeError(new Error('생성 실패 https://x.com/?key=SECRET'));
+    expect(out.message).not.toContain('SECRET');
   });
 
   it('그 외 예외 메시지는 URL 등이 새지 않도록 고정 문구로 바꾼다', () => {
@@ -139,29 +215,35 @@ async function* gen(items: string[]) {
   yield* items;
 }
 
-async function events(items: string[], delta: (d: string) => string) {
-  const out = [];
-  for await (const e of streamEvents(gen(items), delta)) out.push(e);
+const END = '<END>';
+
+async function events(
+  items: string[],
+  delta: (d: string) => string = (d) => (d === END ? '' : d),
+  isEnd: (d: string) => boolean = (d) => d === END,
+) {
+  const out: StreamEvent[] = [];
+  for await (const e of streamEvents(gen(items), delta, isEnd)) out.push(e);
   return out;
 }
 
 describe('streamEvents', () => {
-  it('델타를 delta 이벤트로 내보내고 끝에 보정된 코드를 done으로 보낸다', async () => {
-    const out = await events(['a', 'b'], (d) => d);
+  it('델타를 delta 이벤트로 내보내고 종료 신호 뒤에 보정된 코드를 done으로 보낸다', async () => {
+    const out = await events(['a', 'b', END]);
     expect(out[0]).toEqual({ type: 'delta', text: 'a' });
     expect(out[1]).toEqual({ type: 'delta', text: 'b' });
     expect(out[2]).toEqual({ type: 'done', code: 'ab' });
   });
 
   it('코드펜스를 벗기고 render 호출을 보정한다', async () => {
-    const out = await events(['```jsx\nconst App = () => null;\n```'], (d) => d);
+    const out = await events(['```jsx\nconst App = () => null;\n```', END]);
     const done = out.at(-1) as { type: string; code: string };
     expect(done.code).not.toContain('```');
     expect(done.code).toContain('render(');
   });
 
   it('빈 델타는 이벤트로 내보내지 않는다', async () => {
-    const out = await events(['x', 'y'], (d) => (d === 'x' ? '' : d));
+    const out = await events(['x', 'y', END], (d) => (d === 'x' ? '' : d === END ? '' : d));
     expect(out.filter((e) => e.type === 'delta')).toHaveLength(1);
   });
 
@@ -172,5 +254,72 @@ describe('streamEvents', () => {
     expect(out).toEqual([
       { type: 'error', message: '요청이 너무 많습니다. 잠시 후 다시 시도해주세요.' },
     ]);
+  });
+
+  it('종료 신호 없이 업스트림이 끝나면 done이 아니라 중단 error를 보낸다', async () => {
+    const out = await events(['a', 'b']);
+    expect(out.some((e) => e.type === 'done')).toBe(false);
+    expect(out.at(-1)).toEqual({ type: 'error', message: INTERRUPTED_MESSAGE });
+  });
+
+  it('종료 신호를 받은 뒤의 항목은 처리하지 않는다', async () => {
+    const out = await events(['a', END, 'late']);
+    expect(out).toEqual([
+      { type: 'delta', text: 'a' },
+      { type: 'done', code: 'a' },
+    ]);
+  });
+});
+
+describe('toNdjsonStream', () => {
+  async function* source(items: StreamEvent[]): AsyncGenerator<StreamEvent> {
+    yield* items;
+  }
+
+  async function readAll(stream: ReadableStream<Uint8Array>): Promise<string> {
+    const reader = stream.getReader();
+    const dec = new TextDecoder();
+    let text = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      text += dec.decode(value);
+    }
+    return text;
+  }
+
+  it('이벤트를 한 줄짜리 JSON으로 인코딩해 순서대로 내보낸다', async () => {
+    const stream = toNdjsonStream(
+      source([{ type: 'delta', text: 'a' }, { type: 'done', code: 'a' }]),
+      () => {},
+    );
+    expect(await readAll(stream)).toBe(
+      '{"type":"delta","text":"a"}\n{"type":"done","code":"a"}\n',
+    );
+  });
+
+  it('클라이언트가 취소하면 abort 콜백을 호출하고 업스트림 이벤트 생성을 멈춘다', async () => {
+    let pulled = 0;
+    let finalized = false;
+    async function* endless(): AsyncGenerator<StreamEvent> {
+      try {
+        while (true) {
+          pulled++;
+          yield { type: 'delta', text: 'x' };
+        }
+      } finally {
+        finalized = true;
+      }
+    }
+    const onCancel = vi.fn();
+    const reader = toNdjsonStream(endless(), onCancel).getReader();
+    await reader.read();
+    await reader.cancel();
+    const pulledAtCancel = pulled;
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(finalized).toBe(true);
+    expect(pulled).toBe(pulledAtCancel);
   });
 });

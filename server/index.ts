@@ -1,6 +1,15 @@
 import { stripCodeFences, ensureRenderCall } from './generator';
 import { withModelFallback } from './fallback';
-import { readSseData, anthropicDelta, googleDelta, describeError, streamEvents } from './stream';
+import {
+  readSseData,
+  anthropicDelta,
+  anthropicIsEnd,
+  googleDelta,
+  googleIsEnd,
+  describeError,
+  streamEvents,
+  toNdjsonStream,
+} from './stream';
 
 // 우선순위 순서. 앞 모델이 실패하면 다음 모델로 폴백한다.
 const GOOGLE_MODELS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash'];
@@ -139,6 +148,7 @@ async function callGoogle(prompt: string, apiKey: string): Promise<string> {
 interface OpenedStream {
   body: ReadableStream<Uint8Array>;
   delta: (data: string) => string;
+  isEnd: (data: string) => boolean;
 }
 
 async function openAnthropicStream(prompt: string, apiKey: string, signal: AbortSignal): Promise<OpenedStream> {
@@ -162,7 +172,7 @@ async function openAnthropicStream(prompt: string, apiKey: string, signal: Abort
   if (!response.ok || !response.body) {
     throw new Error(`Claude API error: ${response.status}`);
   }
-  return { body: response.body, delta: anthropicDelta };
+  return { body: response.body, delta: anthropicDelta, isEnd: anthropicIsEnd };
 }
 
 async function openGoogleModelStream(
@@ -187,7 +197,7 @@ async function openGoogleModelStream(
   if (!response.ok || !response.body) {
     throw new Error(`Gemini API error: ${response.status}`);
   }
-  return { body: response.body, delta: googleDelta };
+  return { body: response.body, delta: googleDelta, isEnd: googleIsEnd };
 }
 
 // 모델 폴백은 스트림을 연 시점(첫 응답 전)까지만 적용된다. 스트림 도중 실패는 error 이벤트로 전달한다.
@@ -202,22 +212,8 @@ function toErrorResponse(err: unknown): Response {
 
 // 줄바꿈으로 구분된 JSON(NDJSON) 이벤트. 클라이언트가 끊으면 업스트림 요청도 중단해 토큰 낭비를 막는다.
 function toEventStream(opened: OpenedStream, abort: AbortController): ReadableStream<Uint8Array> {
-  const encoder = new TextEncoder();
-  const events = streamEvents(readSseData(opened.body), opened.delta);
-  return new ReadableStream({
-    async pull(controller) {
-      const { value, done } = await events.next();
-      if (done) {
-        controller.close();
-        return;
-      }
-      controller.enqueue(encoder.encode(`${JSON.stringify(value)}\n`));
-    },
-    cancel() {
-      abort.abort();
-      return events.return(undefined).then(() => undefined);
-    },
-  });
+  const events = streamEvents(readSseData(opened.body), opened.delta, opened.isEnd);
+  return toNdjsonStream(events, () => abort.abort());
 }
 
 const server = Bun.serve({

@@ -206,4 +206,23 @@ describe('App 스트리밍 UX', () => {
     );
     expect(screen.getByRole('tab', { name: '미리보기' })).toHaveAttribute('aria-selected', 'true');
   });
+
+  it('스트림 도중 error 이벤트를 받으면 생성 중 카드를 지우고 에러를 보여주며 히스토리에 남기지 않는다', async () => {
+    const stream = stubStreamingFetch();
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.type(screen.getByRole('textbox'), '중단될 프롬프트');
+    await user.click(screen.getByRole('button', { name: '컴포넌트 생성' }));
+    await screen.findByLabelText('생성 중인 컴포넌트');
+
+    stream.send({ type: 'delta', text: 'const Half' });
+    stream.send({ type: 'error', message: '중간에 끊겼어요' });
+    stream.close();
+
+    expect(await screen.findByText('중간에 끊겼어요')).toBeInTheDocument();
+    expect(screen.queryByLabelText('생성 중인 컴포넌트')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '중단될 프롬프트' })).not.toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.promptHistory) ?? '[]')).toEqual([]);
+  });
 });

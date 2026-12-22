@@ -213,6 +213,49 @@ describe('useComponentGenerator 스트리밍', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('생성에 성공한 뒤 같은 훅으로 다시 생성하면 두 번째 요청을 보낸다', async () => {
+    const fetchMock = vi.fn(async () => ndjson([{ type: 'done', code: 'c' }]));
+    vi.stubGlobal('fetch', fetchMock);
+    const { result } = renderHook(() => useComponentGenerator());
+
+    let first: boolean | undefined;
+    let second: boolean | undefined;
+    await act(async () => {
+      first = await result.current.generate('p1', 'key', 'google');
+    });
+    await act(async () => {
+      second = await result.current.generate('p2', 'key', 'google');
+    });
+
+    expect([first, second]).toEqual([true, true]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.current.components).toHaveLength(2);
+  });
+
+  it('생성에 실패한 뒤에도 같은 훅으로 다시 생성할 수 있다', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(ndjson([{ type: 'error', message: '중간에 끊겼어요' }]))
+        .mockResolvedValueOnce(ndjson([{ type: 'done', code: 'c' }])),
+    );
+    const { result } = renderHook(() => useComponentGenerator());
+
+    let first: boolean | undefined;
+    let second: boolean | undefined;
+    await act(async () => {
+      first = await result.current.generate('p1', 'key', 'google');
+    });
+    await act(async () => {
+      second = await result.current.generate('p2', 'key', 'google');
+    });
+
+    expect([first, second]).toEqual([false, true]);
+    expect(result.current.error).toBeNull();
+    expect(result.current.components).toHaveLength(1);
+  });
+
   it('언마운트하면 진행 중인 요청을 중단한다', async () => {
     let signal: AbortSignal | undefined;
     vi.stubGlobal(
