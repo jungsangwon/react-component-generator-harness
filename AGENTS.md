@@ -23,7 +23,7 @@ bun run build        # tsc -b && vite build
 - API 키 값을 클라이언트로 내려보내지 않는다. `/api/config`는 boolean만 반환한다 (`server/index.ts:149-153`). `ENV_KEYS`의 값을 응답에 포함하지 마라.
 - `.env`는 gitignore 대상이다 (`.gitignore:32`). 커밋하거나 내용을 출력하지 않는다. 새 변수는 `.env.example`에만 추가한다.
 - Google API 키는 요청 URL 쿼리에 들어간다 (`server/index.ts:99`). 이 URL을 로그나 에러 메시지에 넣지 마라. 에러에는 상태 코드만 담는다 (`server/index.ts:112`).
-- 사용자가 입력한 API 키는 브라우저 localStorage에 평문으로 저장된다 (`src/App.tsx`의 `usePersistentState(STORAGE_KEYS.apiKeys)`). 이 키를 로그, 에러 메시지, 서버 응답, 외부 요청 URL에 넣지 않는다. localStorage 읽기/쓰기는 `src/utils/storage.ts`를 통해서만 한다.
+- 사용자가 입력한 API 키는 기본적으로 sessionStorage에만 두고, 사용자가 '새로고침해도 키 유지'를 켠 경우에만 localStorage에 평문으로 저장한다 (`src/hooks/useApiKeys.ts`). 이 정책을 바꾸지 마라. 생성된 컴포넌트가 같은 출처에서 실행되므로(`src/components/LivePreview.tsx`) 어느 저장소든 미리보기 코드가 읽을 수 있다는 점을 전제로, 키를 로그, 에러 메시지, 서버 응답, 외부 요청 URL에 넣지 않는다. 웹 저장소 읽기/쓰기는 `src/utils/storage.ts`를 통해서만 한다.
 
 ### Do's & Don'ts
 
@@ -31,7 +31,7 @@ bun run build        # tsc -b && vite build
 
 - 서버 에러 메시지에는 HTTP 상태 코드를 반드시 포함한다 (`Claude API error: ${status}`, `Gemini API error: ${status}`). 라우터가 `message.includes('503')`, `includes('429')`로 사용자용 문구를 매핑한다 (`server/index.ts:194-206`). 형식을 바꾸면 매핑이 조용히 깨진다.
 - AI 응답 정규화 로직(코드펜스 제거, render 호출 주입)은 `server/generator.ts`의 순수 함수로 둔다. `Bun.serve` 부수효과가 있는 `server/index.ts`에는 테스트 가능한 로직을 추가하지 마라 (`server/generator.ts:1-2`).
-- 프로바이더 기본값은 서버와 UI가 다르다. 서버는 `anthropic` (`server/index.ts:161`), UI 기본값은 `google` (`src/App.tsx:27`, 저장된 값이 없을 때). 클라이언트는 항상 `provider`를 명시해 보낸다 (`src/hooks/useComponentGenerator.ts:26`). 이 값을 생략하는 호출을 추가하지 마라.
+- 프로바이더 기본값은 서버와 UI가 다르다. 서버는 `anthropic` (`server/index.ts:161`), UI 기본값은 `google` (`src/App.tsx:24`, 저장된 값이 없을 때). 클라이언트는 항상 `provider`를 명시해 보낸다 (`src/hooks/useComponentGenerator.ts:26`). 이 값을 생략하는 호출을 추가하지 마라.
 - Google 폴백 모델 목록은 `GOOGLE_MODELS`에서만 관리한다 (`server/index.ts:5`). 우선순위 순서이므로 순서를 바꾸면 동작이 바뀐다.
 
 ### 프로젝트 고유 제약 (코드 근거)
